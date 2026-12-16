@@ -9,7 +9,7 @@ description: "Use the existing lab-platform to dispatch and monitor containerize
 
 ## Skill 更新后同步 GitHub
 
-每次更新本 skill 的 `SKILL.md`、`agents/`、`scripts/`、`references/` 或 `assets/` 后，必须将本次改动同步到 GitHub 仓库 [NanHaibei/agent_skill_nhb](https://github.com/NanHaibei/agent_skill_nhb) 的 `skills/lab-gpu-dispatch/`，完成 `git commit` 和 `git push`。仓库尚未改名时使用原地址 [NanHaibei/flowus-recording-rules](https://github.com/NanHaibei/flowus-recording-rules)。通过已连接的 GitHub 工具直接提交时，须完成等价的远端提交和目标分支更新。
+每次更新本 skill 的 `SKILL.md`、`agents/`、`scripts/`、`references/` 或 `assets/` 后，必须将本次改动同步到 GitHub 仓库 [NanHaibei/agent_skills_nhb](https://github.com/NanHaibei/agent_skills_nhb) 的 `skills/lab-gpu-dispatch/`，完成 `git commit` 和 `git push`。仓库尚未改名时使用原地址 [NanHaibei/flowus-recording-rules](https://github.com/NanHaibei/flowus-recording-rules)。通过已连接的 GitHub 工具直接提交时，须完成等价的远端提交和目标分支更新。
 
 修改本机安装目录后，先同步到仓库对应目录，仅提交本次 skill 变更；推送后核对远端提交和文件内容。网络、权限或冲突导致无法推送时，保留本地改动，明确报告“尚未同步 GitHub”及原因，不得把仅完成本地修改报告为全部完成。本要求只在更新 skill 文件时触发。
 
@@ -52,16 +52,18 @@ description: "Use the existing lab-platform to dispatch and monitor containerize
 ```bash
 python /home/jyz/.codex/skills/lab-gpu-dispatch/scripts/pool_status.py --refresh
 # 按实际任务需求增加筛选条件，例如：
-python /home/jyz/.codex/skills/lab-gpu-dispatch/scripts/pool_status.py --refresh --min-free-mib 21000 --cpus 8 --memory-gib 32
+python /home/jyz/.codex/skills/lab-gpu-dispatch/scripts/pool_status.py --refresh --min-free-mib 21000 --cpus 8 --memory-gib 32 --workload train --disk-gib 60
 ```
 
 该工具仅查询资源和现有任务，`--refresh` 会刷新监控探针；不会提交、取消或预留 GPU。输出 `candidates` 只表示资源满足筛选条件，**不代表镜像兼容或已取得资源锁**。
+
+调度前按 [运行与存储](references/lifecycle.md) 估算本次磁盘峰值。按任务根目录所在分区筛选，默认预留 50 GiB，训练要求提交前至少 100 GiB。优先选择有 200 GiB 余量且已验证缓存命中的候选。缺磁盘信息时核查挂载，不能猜测。中心使用只读活动预留查询，异常时退回 API；`UNKNOWN` 继续占卡。
 
 仅选择在线、非维护、采样未过期、Docker 可用、`occupancy_known=true`、`busy=false` 且未被任何非终态平台任务预留的 GPU。结合主机 CPU、内存与显存需求判断。不能仅凭利用率低断定空闲。尊重用户指定的主机和卡；用户让平台自行分配时才跨主机选择。无需默认排除 lab35。
 
 ### 2. 准备镜像、代码和数据
 
-首次编写任务文件、适配远端环境，或需要继承在线记录与实时回传时，读取 [任务文件、资产和兼容性](references/task-spec.md)。
+对同一段代码的大批量重复任务，先评估按内容摘要复用资产和版本隔离的编译预热，详见 [运行与存储](references/lifecycle.md)。首次编写任务文件、适配远端环境，或需要继承在线记录与实时回传时，读取 [任务文件、资产和兼容性](references/task-spec.md)。
 
 - 固定并记录本次镜像 digest，核对驱动、PyTorch/CUDA 和 GPU 架构支持。新环境先在同一镜像内做与任务相关的短测，再提交长任务。
 - 若已有本地修复或已验证补丁，核对容器实际加载源码的哈希与修复记录；相同包版本号不能证明补丁已进入镜像。复用旧环境快照时先补齐并核验这些修复，再做受控对照。
@@ -77,12 +79,14 @@ python /home/jyz/.codex/skills/lab-gpu-dispatch/scripts/pool_status.py --refresh
 在用户任务目录保存实际 YAML/JSON 和简短 ledger，记录任务用途、主机、GPU UUID、镜像 digest、asset ID、任务 ID、提交时间和输出位置。需要在线记录或实时回传时，补充记录器、run ID/URL、远端到原任务目录的映射、同步进程/服务、轮询间隔、最后成功同步时间和错误状态；运行状态不要写入 skill 安装目录。
 
 ```bash
-/home/jyz/project/codex_project/infra/lab-platform/.venv/bin/lab submit /absolute/path/on/lab35/task.yaml --host lab51 --gpus 0
+scripts="${CODEX_HOME:-$HOME/.codex}/skills/lab-gpu-dispatch/scripts"
+# 文件中明确 host 和 gpus，先预检。通过后仅在获授权时加 --submit 及新的 --record 路径。
+/home/jyz/project/codex_project/infra/lab-platform/.venv/bin/python "$scripts/guarded_submit.py" "$spec" --workload train --disk-gib "$peak" --min-free-mib "$vram"
 /home/jyz/project/codex_project/infra/lab-platform/.venv/bin/lab status TASK_ID
 /home/jyz/project/codex_project/infra/lab-platform/.venv/bin/lab logs TASK_ID
 ```
 
-可直接使用 `POST /api/tasks` 提交等价 JSON；API 客户端关闭环境代理，使用短超时，不打印 Authorization。提交前重新核对任务和资源；平台仍会在准入及容器启动前检查占用。
+GPU 任务优先使用上述入口。投递前安排 [持久回传控制器](references/lifecycle.md)，拿到任务 ID 后立即启动。使用已有控制器、特殊诊断或自定义接入时保留相同的资源、冷资产和重复提交保护。API 客户端关闭环境代理，使用短超时，不打印 Authorization。提交前重新核对任务和资源；平台仍会在准入及容器启动前检查占用。
 
 `PREPARING` 表示准备中。查询到 `RUNNING` 且日志显示真实计算进展，才报告已运行。需要在线记录时，核验云端 run 已收到真实训练指标；需要实时回传时，核验已经产生的日志/配置确实出现在原任务目录并持续更新，检查点按原保存频率核验。不能仅凭进程存在或打印了 run URL 宣称记录与回传正常。
 
@@ -103,6 +107,8 @@ python /home/jyz/.codex/skills/lab-gpu-dispatch/scripts/pool_status.py --refresh
 
 ### 5. 回传结果并报告
 
+已通过原目录校验的任务默认复用回执。仅在需要额外归档或补齐时调用 results，避免重复同步和压缩。
+
 ```bash
 /home/jyz/project/codex_project/infra/lab-platform/.venv/bin/lab results TASK_ID --output /absolute/path/to/results
 # 仅在当前任务需要停止时：
@@ -115,12 +121,12 @@ python /home/jyz/.codex/skills/lab-gpu-dispatch/scripts/pool_status.py --refresh
 
 对本次分发的每个任务，在最终回传及原目录核验成功后执行 [清理脚本](scripts/cleanup_task_cache.py)。如果会话提前结束，在提交时把该步骤接入本次持久同步控制器的终态处理函数。失败或取消的任务也要先核实已产生的输出。验收需要保留缓存、仍有进程使用目录、回传未核实或存在故障待取证时，记录待处理原因，暂缓清理。只查进度时不触发清理。
 
-在 lab35 上使用 ledger 中的实际主机与任务 ID。以下命令省略两个确认参数时为只读预览。
+在 lab35 上使用 ledger 中的实际主机与任务 ID。下列命令默认只读预览。仅在终态、原目录已核验且允许清理时，追加 `--apply --receipt "$ledger/$task_id/verified.json"`。旧的布尔确认已取消。
 
 ```bash
-python3 "${CODEX_HOME:-$HOME/.codex}/skills/lab-gpu-dispatch/scripts/cleanup_task_cache.py" --host "$host" "$task_id" --outputs-verified --apply
+python3 "${CODEX_HOME:-$HOME/.codex}/skills/lab-gpu-dispatch/scripts/cleanup_task_cache.py" --host "$host" "$task_id"
 ```
 
-脚本向中心核对主机和终态，限定在指定任务的 `runs/<ID>/.cache/{cuda,warp,triton,inductor,torchinductor}` 和 `.nv/ComputeCache` 内处理。保留输入、权重、日志、配置、代码快照、平台资产和其他任务。不要以整目录删除替代脚本。将返回的文件数、字节数、跳过项、缺失目录及异常写入 ledger。清理失败单独报告并在预算内重试，不改变任务状态或重跑训练。
+脚本按单任务 ID 查询，执行删除时核验回执、节点任务锁、容器状态和打开文件，仅删除已识别的编译产物，限定在指定任务的 `runs/<ID>/.cache/{cuda,warp,triton,inductor,torchinductor}` 和 `.nv/ComputeCache` 内处理。保留输入、权重、日志、配置、代码快照、平台资产和其他任务。不要以整目录删除替代脚本。将返回的文件数、字节数、跳过项、缺失目录及异常写入 ledger。清理失败单独报告并在预算内重试，不改变任务状态或重跑训练。
 
 不自动升级驱动、重启 Docker/平台、改防火墙、执行全局 prune 或清理其他人的任务。普通分发通过现有准入与容器隔离完成；平台凭据、SSH 私钥、SwanLab 凭据不得进入代码快照、镜像、YAML 或结果。
