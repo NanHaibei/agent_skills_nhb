@@ -24,7 +24,7 @@ class Pool(unittest.TestCase):
             "docker": {"available": True},
             "disks": [
                 {"path": "/", "free": 500 * pool.GIB},
-                {"path": "/node", "free": 119 * pool.GIB},
+                {"path": "/node", "free": 69 * pool.GIB},
             ],
             "gpus": [
                 {
@@ -42,11 +42,14 @@ class Pool(unittest.TestCase):
             return pool.summarize([host], tasks, args, 100)["candidate_count"]
 
         self.assertEqual(count(), 0)
-        host["disks"][1]["free"] = 120 * pool.GIB
+        host["disks"][1]["free"] = 70 * pool.GIB
         self.assertEqual(count(), 1)
         self.assertEqual(
             count([{"state": "UNKNOWN", "spec": {"host": "labX", "gpus": ["uuid"]}}]), 0
         )
+        args.reserve_gib = 1
+        self.assertEqual(count(), 0)
+        args.reserve_gib = 0
         host["disks"] = []
         self.assertEqual(count(), 0)
 
