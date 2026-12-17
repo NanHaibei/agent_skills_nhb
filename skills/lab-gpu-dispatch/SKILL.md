@@ -57,7 +57,7 @@ python /home/jyz/.codex/skills/lab-gpu-dispatch/scripts/pool_status.py --refresh
 
 该工具仅查询资源和现有任务，`--refresh` 会刷新监控探针；不会提交、取消或预留 GPU。输出 `candidates` 只表示资源满足筛选条件，**不代表镜像兼容或已取得资源锁**。
 
-调度前按 [运行与存储](references/lifecycle.md) 估算本次磁盘峰值。按任务根目录所在分区筛选，默认预留 50 GiB，训练要求提交前至少 100 GiB。优先选择有 200 GiB 余量且已验证缓存命中的候选。缺磁盘信息时核查挂载，不能猜测。中心使用只读活动预留查询，异常时退回 API；`UNKNOWN` 继续占卡。
+调度前按 [运行与存储](references/lifecycle.md) 估算本次磁盘峰值。按任务根目录所在分区筛选，可用空间需覆盖预计新增峰值，默认无固定门槛和额外预留。优先选择有 200 GiB 余量且已验证缓存命中的候选。缺磁盘信息时核查挂载，不能猜测。中心使用只读活动预留查询，异常时退回 API；`UNKNOWN` 继续占卡。
 
 仅选择在线、非维护、采样未过期、Docker 可用、`occupancy_known=true`、`busy=false` 且未被任何非终态平台任务预留的 GPU。结合主机 CPU、内存与显存需求判断。不能仅凭利用率低断定空闲。尊重用户指定的主机和卡；用户让平台自行分配时才跨主机选择。无需默认排除 lab35。
 
