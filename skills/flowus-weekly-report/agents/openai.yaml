@@ -1,0 +1,4 @@
+interface:
+  display_name: "FlowUs 工作周报"
+  short_description: "按项目汇总本机助手对话与本期笔记，生成供上级审阅的中文周报"
+  default_prompt: "使用 $flowus-weekly-report 在 FlowUs 工作汇报文件夹生成本期周报。"
