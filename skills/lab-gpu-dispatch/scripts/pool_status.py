@@ -159,8 +159,6 @@ def summarize(hosts, tasks, args, now):
         budget = args.disk_gib + args.reserve_gib
         if budget and (free_disk is None or free_disk < budget):
             base.append("insufficient_or_unknown_disk")
-        if args.workload == "train" and (free_disk is None or free_disk < 100):
-            base.append("training_disk_floor")
         rows = []
         for gpu in host.get("gpus", []):
             reasons = list(base)
@@ -308,7 +306,7 @@ def parse_args(argv=None):
         help="Estimated incremental peak GiB including concurrent jobs",
     )
     parser.add_argument(
-        "--reserve-gib", type=float, default=50, help="Minimum remaining GiB"
+        "--reserve-gib", type=float, default=0, help="Optional extra remaining GiB"
     )
     parser.add_argument(
         "--warm-host",
